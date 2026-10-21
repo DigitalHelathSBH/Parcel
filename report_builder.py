@@ -110,12 +110,20 @@ def list_sections(division: str, dept: str) -> pd.DataFrame:
     )
 
 
+# หมวดครุภัณฑ์ "สิ่งก่อสร้าง ที่ดินและอาคาร" ตามการจัดหมวด ARTICLEGROUP ของระบบ (CTRLCODE=100012):
+# 212/213 = สิ่งก่อสร้าง (คอนกรีตเสริมเหล็ก / ไม้หรือวัสดุอื่น), 1000/1100 = อาคารชั่วคราว/ถาวร
+# หมายเหตุ: ไม่มีหมวด "ที่ดิน" แยกต่างหากในระบบนี้ - ที่ดินไม่คิดค่าเสื่อมจึงไม่ได้ขึ้นทะเบียนเป็น
+# ครุภัณฑ์แบบนี้ (น่าจะเก็บแยกในทะเบียนที่ราชพัสดุ ไม่ใช่ระบบ ASMST)
+LAND_BUILDING_ARTICLE_GROUPS = ["212", "213", "1000", "1100"]
+
+
 def fetch_asset_data(
     as_of_date,
     division=None,
     dept=None,
     section=None,
     apply_depre_filter: bool = False,
+    article_groups=None,
 ) -> pd.DataFrame:
     conditions = [
         # a genuine disposal needs BOTH fields; if either is missing (e.g. a transfer
@@ -145,6 +153,10 @@ def fetch_asset_data(
     if section:
         conditions.append("cm.LOCATESECTION = ?")
         params.append(section)
+    if article_groups:
+        placeholders = ", ".join("?" for _ in article_groups)
+        conditions.append(f"cm.ARTICLEGROUP IN ({placeholders})")
+        params.extend(article_groups)
 
     where_clause = " AND ".join(conditions)
 
@@ -234,7 +246,9 @@ def _write_column_headers(ws, row):
     return r2 + 1
 
 
-def build_excel_bytes(df: pd.DataFrame, fiscal_year: str, fiscal_period: str, as_of_date) -> bytes:
+def build_excel_bytes(
+    df: pd.DataFrame, fiscal_year: str, fiscal_period: str, as_of_date, title: str = "บัญชีรายการครุภัณฑ์"
+) -> bytes:
     wb = Workbook()
     ws = wb.active
     ws.title = "รายงานตรวจครุภัณฑ์"
@@ -252,7 +266,7 @@ def build_excel_bytes(df: pd.DataFrame, fiscal_year: str, fiscal_period: str, as
 
     # ==== ชื่อรายงาน ====
     ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=n_cols)
-    title_cell = ws.cell(1, 1, "บัญชีรายการครุภัณฑ์")
+    title_cell = ws.cell(1, 1, title)
     title_cell.font = Font(name=THAI_FONT, size=20, bold=True)
     title_cell.alignment = Alignment(horizontal="center")
 

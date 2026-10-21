@@ -100,6 +100,41 @@ def generate():
     )
 
 
+@app.route("/generate_land_building", methods=["POST"])
+def generate_land_building():
+    as_of_date = request.form.get("as_of_date") or date.today().isoformat()
+    fiscal_year = request.form.get("fiscal_year") or ""
+    fiscal_period = request.form.get("fiscal_period") or ""
+    division = request.form.get("division") or None
+    dept = request.form.get("dept") or None
+    section = request.form.get("section") or None
+    apply_depre_filter = request.form.get("apply_depre_filter") == "on"
+
+    df = rb.fetch_asset_data(
+        as_of_date,
+        division=division,
+        dept=dept,
+        section=section,
+        apply_depre_filter=apply_depre_filter,
+        article_groups=rb.LAND_BUILDING_ARTICLE_GROUPS,
+    )
+
+    if df.empty:
+        return "ไม่พบรายการครุภัณฑ์สิ่งก่อสร้าง ที่ดินและอาคารตามเงื่อนไขที่เลือก กรุณาลองเงื่อนไขอื่น", 400
+
+    excel_bytes = rb.build_excel_bytes(
+        df, fiscal_year, fiscal_period, as_of_date, title="บัญชีรายการครุภัณฑ์สิ่งก่อสร้าง ที่ดินและอาคาร"
+    )
+
+    filename = f"asset_land_building_{as_of_date}.xlsx"
+    return send_file(
+        BytesIO(excel_bytes),
+        as_attachment=True,
+        download_name=filename,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+
+
 @app.route("/low_value")
 def low_value_page():
     return render_template("low_value.html", today=date.today().isoformat())

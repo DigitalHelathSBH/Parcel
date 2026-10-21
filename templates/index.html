@@ -39,10 +39,16 @@
       </label>
       <p class="text-base text-zinc-400 -mt-3">ถ้าไม่ติ๊ก จะแสดงครุภัณฑ์ทุกรายการที่ยังไม่ตัดจำหน่าย (ตรงกับแบบฟอร์มต้นฉบับ)</p>
 
-      <button type="submit" id="submitBtn"
-        class="w-full rounded-md bg-brand-600 hover:bg-brand-700 text-white font-semibold py-2.5 transition disabled:bg-zinc-400 disabled:cursor-not-allowed">
-        สร้างรายงาน (Excel)
-      </button>
+      <div class="grid grid-cols-1 gap-3 pt-2">
+        <button type="submit" id="submitBtn" data-target="{{ url_for('generate') }}"
+          class="w-full rounded-md bg-brand-600 hover:bg-brand-700 text-white font-semibold py-2.5 transition disabled:bg-zinc-400 disabled:cursor-not-allowed">
+          สร้างรายงาน (Excel)
+        </button>
+        <button type="submit" id="btnLandBuilding" data-target="{{ url_for('generate_land_building') }}"
+          class="w-full rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2.5 transition disabled:bg-zinc-400 disabled:cursor-not-allowed">
+          รายงานครุภัณฑ์สิ่งก่อสร้าง ที่ดินและอาคาร (Excel)
+        </button>
+      </div>
       <div class="text-base min-h-[20px]" id="status"></div>
     </form>
   </div>
@@ -90,15 +96,17 @@ async function initDivisions() {
 
 document.getElementById('reportForm').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const btn = document.getElementById('submitBtn');
+  const submitter = e.submitter;
+  const target = submitter.dataset.target;
   const status = document.getElementById('status');
-  btn.disabled = true;
+  document.getElementById('submitBtn').disabled = true;
+  document.getElementById('btnLandBuilding').disabled = true;
   status.className = 'text-base min-h-[20px] text-zinc-500';
   status.textContent = 'กำลังสร้างรายงาน กรุณารอสักครู่...';
 
   try {
     const formData = new FormData(e.target);
-    const res = await fetch(`${APP_ROOT}/generate`, { method: 'POST', body: formData });
+    const res = await fetch(target, { method: 'POST', body: formData });
     if (!res.ok) {
       const text = await res.text();
       status.className = 'text-base min-h-[20px] text-red-600';
@@ -124,7 +132,8 @@ document.getElementById('reportForm').addEventListener('submit', async (e) => {
     status.className = 'text-base min-h-[20px] text-red-600';
     status.textContent = 'เกิดข้อผิดพลาด: ' + err;
   } finally {
-    btn.disabled = false;
+    document.getElementById('submitBtn').disabled = false;
+    document.getElementById('btnLandBuilding').disabled = false;
   }
 });
 
