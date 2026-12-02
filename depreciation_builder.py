@@ -231,6 +231,18 @@ def _sheet_header(ws, n_cols, title, fiscal_be, month_label, print_dt):
     return 4
 
 
+def _write_detail_totals(ws, row, sum_fields, totals, font_size):
+    for col_idx, f in sum_fields:
+        c = ws.cell(row, col_idx, round(totals[f], 2))
+        c.font = Font(name=THAI_FONT, size=font_size, bold=True)
+        if col_idx == 4:
+            c.number_format = "#,##0"
+            c.alignment = Alignment(horizontal="center")
+        else:
+            c.number_format = "#,##0.00"
+            c.alignment = Alignment(horizontal="right")
+
+
 def build_detail_excel_bytes(df: pd.DataFrame, calendar_year: int, calendar_month: int) -> bytes:
     asmst_year, _ = fiscal_year_and_column(calendar_year, calendar_month)
     fiscal_be = fiscal_be_label(asmst_year)
@@ -257,9 +269,10 @@ def build_detail_excel_bytes(df: pd.DataFrame, calendar_year: int, calendar_mont
         buf.seek(0)
         return buf.getvalue()
 
-    grand_total_value = 0.0
-    grand_total_depre = 0.0
-    grand_total_net = 0.0
+    # คอลัมน์ที่มีผลรวม (ลำดับคอลัมน์ใน Excel -> ชื่อฟิลด์ใน df)
+    sum_fields = [(4, "QTY"), (5, "TotalValue"), (6, "DepreMonth"), (7, "DepreYearCum"),
+                  (8, "AccumDepre"), (9, "NetValue")]
+    grand_totals = {f: 0.0 for _, f in sum_fields}
     grand_count = 0
 
     for budget_label, bdf in df.groupby("BudgetLabel", sort=False):
@@ -284,9 +297,7 @@ def build_detail_excel_bytes(df: pd.DataFrame, calendar_year: int, calendar_mont
                 cell.border = _BORDER
             row += 1
 
-            sub_total_value = 0.0
-            sub_total_depre = 0.0
-            sub_total_net = 0.0
+            sub_totals = {f: 0.0 for _, f in sum_fields}
             for _, r in adf.iterrows():
                 values = [
                     r["ASSETCODE"],
@@ -308,36 +319,27 @@ def build_detail_excel_bytes(df: pd.DataFrame, calendar_year: int, calendar_mont
                         cell.alignment = Alignment(horizontal="right")
                     elif col_idx == 4:
                         cell.alignment = Alignment(horizontal="center")
-                sub_total_value += float(r["TotalValue"])
-                sub_total_depre += float(r["AccumDepre"])
-                sub_total_net += float(r["NetValue"])
+                for _, f in sum_fields:
+                    if pd.notna(r[f]):
+                        sub_totals[f] += float(r[f])
                 row += 1
 
-            ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=4)
+            ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=3)
             tc = ws.cell(row, 1, f"รวม {art_label} ({len(adf)} รายการ)")
             tc.font = Font(name=THAI_FONT, size=12, bold=True)
             tc.alignment = Alignment(horizontal="right")
-            for col_idx, val in [(5, sub_total_value), (8, sub_total_depre), (9, sub_total_net)]:
-                c = ws.cell(row, col_idx, val)
-                c.font = Font(name=THAI_FONT, size=12, bold=True)
-                c.number_format = "#,##0.00"
-                c.alignment = Alignment(horizontal="right")
+            _write_detail_totals(ws, row, sum_fields, sub_totals, 12)
             row += 2
 
-            grand_total_value += sub_total_value
-            grand_total_depre += sub_total_depre
-            grand_total_net += sub_total_net
+            for _, f in sum_fields:
+                grand_totals[f] += sub_totals[f]
             grand_count += len(adf)
 
-    ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=4)
+    ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=3)
     gcell = ws.cell(row, 1, f"รวมทั้งสิ้น ({grand_count} รายการ)")
     gcell.font = Font(name=THAI_FONT, size=14, bold=True)
     gcell.alignment = Alignment(horizontal="right")
-    for col_idx, val in [(5, grand_total_value), (8, grand_total_depre), (9, grand_total_net)]:
-        c = ws.cell(row, col_idx, val)
-        c.font = Font(name=THAI_FONT, size=14, bold=True)
-        c.number_format = "#,##0.00"
-        c.alignment = Alignment(horizontal="right")
+    _write_detail_totals(ws, row, sum_fields, grand_totals, 14)
 
     buf = io.BytesIO()
     wb.save(buf)
