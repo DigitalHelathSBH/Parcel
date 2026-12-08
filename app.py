@@ -12,7 +12,7 @@
 ในเครือข่ายเรียกเข้ามาได้ และควรพิจารณาเพิ่มการยืนยันตัวตนก่อนใช้งานจริง
 """
 import os
-from datetime import date
+from datetime import date, timedelta
 from io import BytesIO
 
 from flask import Flask, jsonify, render_template, request, send_file
@@ -22,6 +22,7 @@ import depreciation_builder as db
 import disposal_builder as disp
 import low_value_builder as lv
 import purchase_builder as pb
+import receive_issue_builder as rib
 import report_builder as rb
 
 app = Flask(__name__)
@@ -216,6 +217,40 @@ def generate_purchases_sakor():
 
     excel_bytes = pb.build_sakor_excel_bytes(df, year, month)
     filename = f"sakor1_{year}-{month:02d}.xlsx"
+    return send_file(
+        BytesIO(excel_bytes),
+        as_attachment=True,
+        download_name=filename,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+
+
+@app.route("/receive_issue")
+def receive_issue_page():
+    today = date.today()
+    return render_template(
+        "receive_issue.html", today_year=today.year, today_month=today.month,
+        scopes=[(k, v[0]) for k, v in rib.MAIN_CATEGORY_FILTERS.items()],
+    )
+
+
+@app.route("/generate_receive_issue", methods=["POST"])
+def generate_receive_issue():
+    year = int(request.form.get("year"))
+    month = int(request.form.get("month"))
+    scope = request.form.get("scope") or "asset_material"
+    scope_label, main_categories = rib.MAIN_CATEGORY_FILTERS.get(
+        scope, rib.MAIN_CATEGORY_FILTERS["asset_material"])
+    start_date = date(year, month, 1)
+    end_date = (date(year + (month == 12), month % 12 + 1, 1) - timedelta(days=1))
+
+    df = rib.fetch_receive_issue_data(start_date, end_date, main_categories)
+    if df.empty:
+        return "ไม่พบรายการรับ-จ่ายในเดือนที่เลือก กรุณาลองเดือนอื่น", 400
+
+    items = rib.summarize_items(df)
+    excel_bytes = rib.build_excel_bytes(items, start_date, end_date, scope_label)
+    filename = f"receive_issue_{scope}_{year}-{month:02d}.xlsx"
     return send_file(
         BytesIO(excel_bytes),
         as_attachment=True,
