@@ -16,6 +16,8 @@ import pandas as pd
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, NamedStyle, PatternFill, Side
 from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.cell_range import CellRange
+from openpyxl.worksheet.merge import MergedCellRange
 
 from db_connection import run_query
 
@@ -194,6 +196,16 @@ def fetch_asset_data(
     return df
 
 
+def _merge(ws, start_row, start_column, end_row, end_column):
+    """เหมือน ws.merge_cells แต่ไม่ไล่เช็กว่าทับช่อง merge เดิมหรือไม่ (openpyxl เช็กแบบไล่ทุกช่องที่มี
+    ทำให้ช้าแบบกำลังสอง: รายงานทั้งโรงพยาบาลมี ~3,500 ช่อง merge ใช้เวลาหลายวินาที)
+    ใช้ได้เพราะ layout ของรายงานนี้ไม่มี merge ทับกันเลย - อิง openpyxl 3.1 (_clean_merge_range)"""
+    mcr = MergedCellRange(ws, CellRange(min_col=start_column, min_row=start_row,
+                                        max_col=end_column, max_row=end_row).coord)
+    ws.merged_cells.ranges.add(mcr)
+    ws._clean_merge_range(mcr)
+
+
 # สไตล์ของแถวข้อมูลแบบ NamedStyle ลงทะเบียนครั้งเดียวต่อไฟล์ - การสร้าง Font/Alignment ใหม่ทุกช่อง
 # ทำให้รายงานทั้งโรงพยาบาล (~33,000 แถว) ใช้เวลา 70+ วินาที เกิน timeout 60 วินาทีของ nginx (504)
 _STYLE_DATA = "inspection_data"
@@ -221,17 +233,17 @@ def _register_data_styles(wb):
 
 def _write_group_header(ws, row, n_cols, division_label, dept_section_label, print_dt):
     third = max(n_cols // 3, 1)
-    ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=third)
+    _merge(ws, row, 1, row, third)
     c1 = ws.cell(row, 1, division_label)
     c1.font = Font(name=THAI_FONT, size=13, bold=True)
     c1.alignment = Alignment(horizontal="left")
 
-    ws.merge_cells(start_row=row, start_column=third + 1, end_row=row, end_column=n_cols - third)
+    _merge(ws, row, third + 1, row, n_cols - third)
     c2 = ws.cell(row, third + 1, dept_section_label)
     c2.font = Font(name=THAI_FONT, size=13, bold=True)
     c2.alignment = Alignment(horizontal="center")
 
-    ws.merge_cells(start_row=row, start_column=n_cols - third + 1, end_row=row, end_column=n_cols)
+    _merge(ws, row, n_cols - third + 1, row, n_cols)
     c3 = ws.cell(row, n_cols - third + 1, f"วันที่พิมพ์ {to_thai_date(print_dt, with_time=True)}")
     c3.font = Font(name=THAI_FONT, size=11)
     c3.alignment = Alignment(horizontal="right")
@@ -243,7 +255,7 @@ def _write_column_headers(ws, row):
     for col_idx, label in enumerate(_COLUMNS, start=1):
         if col_idx in (_COND_START_COL, _COND_END_COL):
             continue
-        ws.merge_cells(start_row=r1, start_column=col_idx, end_row=r2, end_column=col_idx)
+        _merge(ws, r1, col_idx, r2, col_idx)
         cell = ws.cell(r1, col_idx, label)
         cell.font = Font(name=THAI_FONT, size=13, bold=True)
         cell.fill = _HEADER_FILL
@@ -252,7 +264,7 @@ def _write_column_headers(ws, row):
         ws.cell(r2, col_idx).border = _BORDER
         ws.cell(r2, col_idx).fill = _HEADER_FILL
 
-    ws.merge_cells(start_row=r1, start_column=_COND_START_COL, end_row=r1, end_column=_COND_END_COL)
+    _merge(ws, r1, _COND_START_COL, r1, _COND_END_COL)
     cond_cell = ws.cell(r1, _COND_START_COL, "สภาพการใช้งาน")
     cond_cell.font = Font(name=THAI_FONT, size=13, bold=True)
     cond_cell.fill = _HEADER_FILL
@@ -291,7 +303,7 @@ def build_excel_bytes(
     print_dt = datetime.now()
 
     # ==== ชื่อรายงาน ====
-    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=n_cols)
+    _merge(ws, 1, 1, 1, n_cols)
     title_cell = ws.cell(1, 1, title)
     title_cell.font = Font(name=THAI_FONT, size=20, bold=True)
     title_cell.alignment = Alignment(horizontal="center")
@@ -302,7 +314,7 @@ def build_excel_bytes(
     if fiscal_period:
         subtitle_bits.append(f"งวด {fiscal_period}")
     subtitle_bits.append(f"ข้อมูล ณ วันที่ {to_thai_date(as_of_date)}")
-    ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=n_cols)
+    _merge(ws, 2, 1, 2, n_cols)
     sub_cell = ws.cell(2, 1, "  ".join(subtitle_bits))
     sub_cell.font = Font(name=THAI_FONT, size=13)
     sub_cell.alignment = Alignment(horizontal="center")
@@ -312,7 +324,7 @@ def build_excel_bytes(
     grand_total_price = 0.0
 
     if df.empty:
-        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=n_cols)
+        _merge(ws, row, 1, row, n_cols)
         ws.cell(row, 1, "ไม่พบรายการครุภัณฑ์ตามเงื่อนไขที่เลือก")
         buf = io.BytesIO()
         wb.save(buf)
@@ -350,7 +362,7 @@ def build_excel_bytes(
                 group_total += float(r["PRICE"])
             row += 1
 
-        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=7)
+        _merge(ws, row, 1, row, 7)
         tcell = ws.cell(row, 1, f"รวม {division_label} {dept_section_label} ({seq} รายการ)")
         tcell.font = Font(name=THAI_FONT, size=13, bold=True)
         tcell.alignment = Alignment(horizontal="right")
@@ -366,7 +378,7 @@ def build_excel_bytes(
         grand_total_qty += seq
         grand_total_price += group_total
 
-    ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=7)
+    _merge(ws, row, 1, row, 7)
     gcell = ws.cell(row, 1, f"รวมทั้งสิ้น {grand_total_qty} รายการ มูลค่า")
     gcell.font = Font(name=THAI_FONT, size=15, bold=True)
     gcell.alignment = Alignment(horizontal="right")

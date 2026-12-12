@@ -21,7 +21,7 @@ from datetime import date
 
 import pandas as pd
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side, NamedStyle
 from openpyxl.utils import get_column_letter
 
 from db_connection import run_query
@@ -243,12 +243,36 @@ def _write_detail_totals(ws, row, sum_fields, totals, font_size):
             c.alignment = Alignment(horizontal="right")
 
 
+# สไตล์แถวข้อมูลแบบ NamedStyle ลงทะเบียนครั้งเดียวต่อไฟล์ - เดิมสร้าง Font/Alignment ใหม่ทุกช่อง
+# (~120,000 ช่อง) ทำให้บน server ใช้เวลาเกือบ 30 วินาที ใกล้ timeout 60 วินาทีของ nginx
+_STYLE_DETAIL = "depre_detail"
+_STYLE_DETAIL_CENTER = "depre_detail_center"
+_STYLE_DETAIL_MONEY = "depre_detail_money"
+
+
+def _register_detail_styles(wb):
+    for name, align, num_fmt in [
+        (_STYLE_DETAIL, None, None),
+        (_STYLE_DETAIL_CENTER, "center", None),
+        (_STYLE_DETAIL_MONEY, "right", "#,##0.00"),
+    ]:
+        st = NamedStyle(name=name)
+        st.font = Font(name=THAI_FONT, size=12)
+        st.border = _BORDER
+        if align:
+            st.alignment = Alignment(horizontal=align)
+        if num_fmt:
+            st.number_format = num_fmt
+        wb.add_named_style(st)
+
+
 def build_detail_excel_bytes(df: pd.DataFrame, calendar_year: int, calendar_month: int) -> bytes:
     asmst_year, _ = fiscal_year_and_column(calendar_year, calendar_month)
     fiscal_be = fiscal_be_label(asmst_year)
     month_label = THAI_MONTHS[calendar_month]
 
     wb = Workbook()
+    _register_detail_styles(wb)
     ws = wb.active
     ws.title = "รายละเอียดค่าเสื่อม"
     ws.page_setup.orientation = "landscape"
@@ -312,13 +336,8 @@ def build_detail_excel_bytes(df: pd.DataFrame, calendar_year: int, calendar_mont
                 ]
                 for col_idx, value in enumerate(values, start=1):
                     cell = ws.cell(row, col_idx, value)
-                    cell.font = Font(name=THAI_FONT, size=12)
-                    cell.border = _BORDER
-                    if col_idx >= 5:
-                        cell.number_format = "#,##0.00"
-                        cell.alignment = Alignment(horizontal="right")
-                    elif col_idx == 4:
-                        cell.alignment = Alignment(horizontal="center")
+                    cell.style = (_STYLE_DETAIL_MONEY if col_idx >= 5
+                                  else _STYLE_DETAIL_CENTER if col_idx == 4 else _STYLE_DETAIL)
                 for _, f in sum_fields:
                     if pd.notna(r[f]):
                         sub_totals[f] += float(r[f])
