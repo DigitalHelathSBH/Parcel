@@ -14,7 +14,7 @@ from datetime import datetime
 
 import pandas as pd
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.styles import Alignment, Border, Font, NamedStyle, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 from db_connection import run_query
@@ -194,6 +194,31 @@ def fetch_asset_data(
     return df
 
 
+# สไตล์ของแถวข้อมูลแบบ NamedStyle ลงทะเบียนครั้งเดียวต่อไฟล์ - การสร้าง Font/Alignment ใหม่ทุกช่อง
+# ทำให้รายงานทั้งโรงพยาบาล (~33,000 แถว) ใช้เวลา 70+ วินาที เกิน timeout 60 วินาทีของ nginx (504)
+_STYLE_DATA = "inspection_data"
+_STYLE_DATA_CENTER = "inspection_data_center"
+_STYLE_DATA_MONEY = "inspection_data_money"
+_DATA_STYLE_BY_COL = {1: _STYLE_DATA_CENTER, 4: _STYLE_DATA_CENTER, 8: _STYLE_DATA_MONEY,
+                      9: _STYLE_DATA_CENTER, 10: _STYLE_DATA_CENTER}
+
+
+def _register_data_styles(wb):
+    for name, align, num_fmt in [
+        (_STYLE_DATA, None, None),
+        (_STYLE_DATA_CENTER, "center", None),
+        (_STYLE_DATA_MONEY, "right", "#,##0.00"),
+    ]:
+        st = NamedStyle(name=name)
+        st.font = Font(name=THAI_FONT, size=13)
+        st.border = _BORDER
+        if align:
+            st.alignment = Alignment(horizontal=align)
+        if num_fmt:
+            st.number_format = num_fmt
+        wb.add_named_style(st)
+
+
 def _write_group_header(ws, row, n_cols, division_label, dept_section_label, print_dt):
     third = max(n_cols // 3, 1)
     ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=third)
@@ -250,6 +275,7 @@ def build_excel_bytes(
     df: pd.DataFrame, fiscal_year: str, fiscal_period: str, as_of_date, title: str = "บัญชีรายการครุภัณฑ์"
 ) -> bytes:
     wb = Workbook()
+    _register_data_styles(wb)
     ws = wb.active
     ws.title = "รายงานตรวจครุภัณฑ์"
     ws.page_setup.orientation = "landscape"
@@ -319,17 +345,7 @@ def build_excel_bytes(
             }
             for col_idx, value in row_values.items():
                 cell = ws.cell(row, col_idx, value)
-                cell.font = Font(name=THAI_FONT, size=13)
-                cell.border = _BORDER
-                if col_idx in (1,):
-                    cell.alignment = Alignment(horizontal="center")
-                elif col_idx == 4:
-                    cell.alignment = Alignment(horizontal="center")
-                elif col_idx == 8:
-                    cell.number_format = "#,##0.00"
-                    cell.alignment = Alignment(horizontal="right")
-                elif col_idx in (9, 10):
-                    cell.alignment = Alignment(horizontal="center")
+                cell.style = _DATA_STYLE_BY_COL.get(col_idx, _STYLE_DATA)
             if pd.notna(r["PRICE"]) and r["PRICE"]:
                 group_total += float(r["PRICE"])
             row += 1

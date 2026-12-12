@@ -74,7 +74,7 @@ document.getElementById('purchaseForm').addEventListener('submit', async (e) => 
     if (!res.ok) {
       const text = await res.text();
       status.className = 'text-base min-h-[20px] text-red-600';
-      status.textContent = text || 'เกิดข้อผิดพลาด กรุณาลองใหม่';
+      status.textContent = friendlyError(res.status, text);
       return;
     }
     const blob = await res.blob();

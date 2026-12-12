@@ -6,6 +6,17 @@
 <title>{% block title %}SSB Reports{% endblock %}</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <script>const APP_ROOT = "{{ request.script_root }}";</script>
+<script>
+  // ข้อความ error ที่อ่านรู้เรื่อง แทน HTML ดิบของ nginx/Flask (เช่น 504 Gateway Time-out)
+  function friendlyError(status, text) {
+    const isHtml = /<html|<!doctype/i.test(text || '');
+    if (status === 502 || status === 504) {
+      return 'เซิร์ฟเวอร์ไม่ตอบกลับภายในเวลาที่กำหนด (' + status + ') อาจมีผู้ใช้งานพร้อมกันหรือเครื่องทำงานหนัก กรุณารอสักครู่แล้วกดใหม่อีกครั้ง';
+    }
+    if (!text || isHtml) return 'เกิดข้อผิดพลาด (' + status + ') กรุณาลองใหม่';
+    return text;
+  }
+</script>
 <script src="{{ url_for('static', filename='searchable-select.js') }}"></script>
 <script>
   tailwind.config = {

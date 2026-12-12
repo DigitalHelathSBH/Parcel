@@ -36,6 +36,10 @@ def _replace_errors_lookup(name):
 codecs.register(_replace_errors_lookup)
 
 
+LOGIN_TIMEOUT_SECONDS = 15
+QUERY_TIMEOUT_SECONDS = 50
+
+
 def get_connection() -> pyodbc.Connection:
     conn_str = (
         f"DRIVER={{{os.environ['DB_DRIVER']}}};"
@@ -44,7 +48,10 @@ def get_connection() -> pyodbc.Connection:
         f"UID={_escape(os.environ['DB_USER'])};"
         f"PWD={_escape(os.environ['DB_PASSWORD'])};"
     )
-    conn = pyodbc.connect(conn_str)
+    # nginx หน้าเว็บตัดที่ 60 วินาที (504) - ให้ฝั่งแอปยอมแพ้ก่อน จะได้ตอบข้อความที่อ่านรู้เรื่องแทน
+    # ไม่ใส่ timeout เลยเดิมทำให้ request ค้างจนผู้ใช้เห็นหน้า 504 Gateway Time-out ของ nginx
+    conn = pyodbc.connect(conn_str, timeout=LOGIN_TIMEOUT_SECONDS)
+    conn.timeout = QUERY_TIMEOUT_SECONDS
     # Legacy Thai columns are stored server-side as Windows-874 (cp874). Whether the
     # driver hands that to us raw or already transcodes it depends on platform/driver
     # (e.g. msodbcsql on Linux transcodes SQL_CHAR to UTF-8 before it reaches pyodbc,

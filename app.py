@@ -15,6 +15,7 @@ import os
 from datetime import date, timedelta
 from io import BytesIO
 
+import pyodbc
 from flask import Flask, jsonify, render_template, request, send_file
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -29,6 +30,13 @@ app = Flask(__name__)
 # behind nginx we're reverse-proxied under a subpath (e.g. /parcel/); honor
 # X-Forwarded-Prefix (and the usual X-Forwarded-*) so url_for() builds correct links
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
+
+
+@app.errorhandler(pyodbc.Error)
+def handle_db_error(err):
+    app.logger.exception("database error: %s", err)
+    return ("เชื่อมต่อฐานข้อมูลไม่สำเร็จหรือฐานข้อมูลตอบช้าเกินกำหนด กรุณารอสักครู่แล้วลองใหม่อีกครั้ง", 503,
+            {"Content-Type": "text/plain; charset=utf-8"})
 
 
 @app.route("/")
